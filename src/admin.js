@@ -1020,10 +1020,45 @@ function setupSeriesManager() {
   const preacherInput = document.getElementById('seriesPreacherInput');
   const scriptureInput = document.getElementById('seriesScriptureInput');
   const bannerInput = document.getElementById('seriesBannerUrlInput');
+  const bannerFileInput = document.getElementById('seriesBannerFile');
+  const bannerUploadBtn = document.getElementById('btnUploadSeriesBanner');
+  const bannerPreviewWrap = document.getElementById('seriesBannerPreviewWrap');
+  const bannerPreviewImg = document.getElementById('seriesBannerPreview');
   const descInput = document.getElementById('seriesDescInput');
   const editIdInput = document.getElementById('editSeriesId');
   const formTitle = document.getElementById('seriesFormTitle');
   const submitBtn = document.getElementById('btnSeriesSubmit');
+
+  const syncSeriesBannerPreview = (url) => {
+    const val = (url || '').trim();
+    if (bannerPreviewWrap && bannerPreviewImg) {
+      if (val) {
+        bannerPreviewImg.src = val;
+        bannerPreviewWrap.style.display = 'block';
+      } else {
+        bannerPreviewImg.src = '';
+        bannerPreviewWrap.style.display = 'none';
+      }
+    }
+  };
+
+  bannerInput?.addEventListener('input', () => syncSeriesBannerPreview(bannerInput.value));
+  bannerUploadBtn?.addEventListener('click', () => bannerFileInput?.click());
+  bannerFileInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      toast('🖼️ Compressing banner image...');
+      const compressed = await compressImageFile(file, 960, 0.78);
+      if (bannerInput) bannerInput.value = compressed;
+      syncSeriesBannerPreview(compressed);
+      toast('✅ Lightweight series banner ready!');
+    } catch (err) {
+      toast('⚠️ ' + (err.message || 'Could not process image.'));
+    } finally {
+      e.target.value = '';
+    }
+  });
 
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1041,6 +1076,7 @@ function setupSeriesManager() {
     upsertSeries(seriesData);
     form.reset();
     editIdInput.value = '';
+    syncSeriesBannerPreview('');
     if (formTitle) formTitle.textContent = 'Create Sermon Series';
     if (submitBtn) submitBtn.textContent = '📚 Save Sermon Series';
     if (cancelBtn) cancelBtn.style.display = 'none';
@@ -1053,6 +1089,7 @@ function setupSeriesManager() {
   cancelBtn?.addEventListener('click', () => {
     form.reset();
     editIdInput.value = '';
+    syncSeriesBannerPreview('');
     if (formTitle) formTitle.textContent = 'Create Sermon Series';
     if (submitBtn) submitBtn.textContent = '📚 Save Sermon Series';
     cancelBtn.style.display = 'none';
@@ -1108,6 +1145,16 @@ function renderSeriesList() {
       document.getElementById('seriesPreacherInput').value = item.preacherName || '';
       document.getElementById('seriesScriptureInput').value = item.scripture || '';
       document.getElementById('seriesBannerUrlInput').value = item.bannerUrl || '';
+      const previewWrap = document.getElementById('seriesBannerPreviewWrap');
+      const previewImg = document.getElementById('seriesBannerPreview');
+      if (previewWrap && previewImg) {
+        if (item.bannerUrl) {
+          previewImg.src = item.bannerUrl;
+          previewWrap.style.display = 'block';
+        } else {
+          previewWrap.style.display = 'none';
+        }
+      }
       document.getElementById('seriesDescInput').value = item.description || '';
 
       const formTitle = document.getElementById('seriesFormTitle');
@@ -2627,12 +2674,48 @@ function renderPartnersList() {
 }
 
 // ── PRAYER INBOX ──────────────────────────────────────────────────────────
+function isLikelySpamPrayer(pr) {
+  const msg = (pr?.msg || '').trim();
+  const name = (pr?.name || '').trim();
+  const email = (pr?.email || '').trim();
+  const noSpacesMsg = msg.length >= 12 && !/\s/.test(msg);
+  const noSpacesName = name.length >= 14 && !/\s/.test(name) && /[a-z]/.test(name) && /[A-Z]/.test(name);
+  const localPart = email.split('@')[0] || '';
+  const manyDotsEmail = (localPart.match(/\./g) || []).length >= 4;
+  return noSpacesMsg || (noSpacesName && manyDotsEmail);
+}
+
 function renderPrayerInbox() {
   const c = document.getElementById('adminPrayerInboxList');
   const countEl = document.getElementById('prayerInboxCount');
+  const spamBtn = document.getElementById('btnClearPrayerSpam');
+  const spamCountEl = document.getElementById('prayerSpamCount');
   const list = getPrayers();
+  const spamList = list.filter(isLikelySpamPrayer);
 
   if (countEl) countEl.textContent = list.length;
+  if (spamBtn && spamCountEl) {
+    spamCountEl.textContent = spamList.length;
+    spamBtn.style.display = spamList.length > 0 ? 'inline-flex' : 'none';
+    if (!spamBtn.dataset.bound) {
+      spamBtn.dataset.bound = 'true';
+      spamBtn.addEventListener('click', async () => {
+        const currentSpam = getPrayers().filter(isLikelySpamPrayer);
+        if (!currentSpam.length) return;
+        const ok = await showAdminConfirm({
+          title: 'Clear Suspected Bot Spam',
+          message: `Remove ${currentSpam.length} automated bot-gibberish entries from the Prayer Inbox? Real prayer requests with normal sentences will not be touched.`,
+          confirmText: 'Clear Spam'
+        });
+        if (!ok) return;
+        currentSpam.forEach(sp => deletePrayer(sp.id));
+        renderPrayerInbox();
+        renderDashboardStats();
+        updatePrayerBadge();
+        toast(`🧹 Cleared ${currentSpam.length} bot spam entries.`);
+      });
+    }
+  }
   updatePrayerBadge();
   if (!c) return;
 
@@ -2646,23 +2729,29 @@ function renderPrayerInbox() {
     return;
   }
 
-  c.innerHTML = list.map((pr) => `
-    <div class="admin-prayer-item">
+  c.innerHTML = list.map((pr) => {
+    const isSpam = isLikelySpamPrayer(pr);
+    return `
+    <div class="admin-prayer-item" style="${isSpam ? 'opacity:0.65;border-color:rgba(239,68,68,0.28);' : ''}">
       <div class="admin-prayer-header">
         <div>
           <strong style="color:#fff;font-size:0.92rem;display:block;">${escapeAdminHtml(pr.name || 'Anonymous')}</strong>
           ${pr.email ? `<span style="font-size:0.75rem;color:var(--admin-muted);">${escapeAdminHtml(pr.email)}</span>` : ''}
         </div>
-        <span class="admin-tag ${pr.urgency === 'Urgent' ? 'admin-tag-red' : 'admin-tag-blue'}">${escapeAdminHtml(pr.urgency || 'General')}</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${isSpam ? '<span class="admin-tag admin-tag-red" title="Automated random-character bot submission">Bot Spam</span>' : ''}
+          <span class="admin-tag ${pr.urgency === 'Urgent' ? 'admin-tag-red' : 'admin-tag-blue'}">${escapeAdminHtml(pr.urgency || 'General')}</span>
+        </div>
       </div>
       <p style="font-size:0.88rem;color:rgba(255,255,255,0.85);line-height:1.55;margin:8px 0 14px;background:rgba(0,0,0,0.22);padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);word-break:break-word;">"${escapeAdminHtml(pr.msg || '')}"</p>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:4px;">
         <span style="font-size:0.75rem;color:rgba(255,255,255,0.35);">📅 Submitted: ${escapeAdminHtml(pr.date || '')}</span>
         <button class="admin-btn admin-btn-sm admin-btn-outline" onclick="markPrayed('${pr.id}')" style="gap:5px;font-size:0.78rem;padding:5px 12px;">
-          ✓ Mark Prayed
+          ${isSpam ? '🗑️ Dismiss' : '✓ Mark Prayed'}
         </button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 window.markPrayed = (id) => {
@@ -3116,11 +3205,13 @@ export function getSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      // Auto-migrate generic/placeholder values to verified ministry values
-      if (!parsed.contactEmail || parsed.contactEmail.includes('@2minutesermon.org')) {
-        parsed.contactEmail = DEFAULT_MINISTRY_EMAIL;
+      if (!parsed.contactEmail) {
+        parsed.contactEmail = 'office@2minutesermon.org';
       }
-      if (!parsed.newsletterEmail || parsed.newsletterEmail.includes('@2minutesermon.org')) {
+      if (!parsed.programEmail) {
+        parsed.programEmail = 'program@2minutesermon.org';
+      }
+      if (!parsed.newsletterEmail) {
         parsed.newsletterEmail = DEFAULT_MINISTRY_EMAIL;
       }
       if (!parsed.endpointUrl) {
@@ -3151,7 +3242,8 @@ export function getSettings() {
     }
   } catch (_) {}
   return {
-    contactEmail: DEFAULT_MINISTRY_EMAIL,
+    contactEmail: 'office@2minutesermon.org',
+    programEmail: 'program@2minutesermon.org',
     newsletterEmail: DEFAULT_MINISTRY_EMAIL,
     endpointUrl: DEFAULT_FORMSPREE_ENDPOINT,
     youtubeUrl: DEFAULT_YT_CHANNEL,
@@ -3161,6 +3253,7 @@ export function getSettings() {
     promoVideoUrl: DEFAULT_PROMO_URL,
     timezone: 'EST',
     seasonalMode: 'auto',
+    statementOfFaith: '',
     twitterUrl: '',
     spotifyUrl: ''
   };
@@ -3169,7 +3262,8 @@ export function getSettings() {
 export function saveSettings(s) {
   try {
     // Ensure valid emails and normalized social links
-    s.contactEmail = s.contactEmail?.trim() || DEFAULT_MINISTRY_EMAIL;
+    s.contactEmail = s.contactEmail?.trim() || 'office@2minutesermon.org';
+    s.programEmail = s.programEmail?.trim() || 'program@2minutesermon.org';
     s.newsletterEmail = s.newsletterEmail?.trim() || DEFAULT_MINISTRY_EMAIL;
 
     if (!s.youtubeUrl || s.youtubeUrl === 'https://youtube.com' || s.youtubeUrl === 'https://youtube.com/') {
@@ -3197,6 +3291,7 @@ export function saveSettings(s) {
 
 function setupSettingsPanel() {
   const contactInput    = document.getElementById('settingContactEmail');
+  const programInput    = document.getElementById('settingProgramEmail');
   const newsletterInput = document.getElementById('settingNewsletterEmail');
   const endpointInput   = document.getElementById('settingEndpointUrl');
   const ytInput         = document.getElementById('settingYoutubeUrl');
@@ -3206,19 +3301,41 @@ function setupSettingsPanel() {
   const timezoneSelect  = document.getElementById('settingTimezone');
   const promoInput      = document.getElementById('settingPromoVideoUrl');
   const seasonalSelect  = document.getElementById('settingSeasonalMode');
+  const faithInput      = document.getElementById('settingStatementOfFaith');
   const form            = document.getElementById('adminSettingsForm');
 
-  const current = getSettings();
-  if (contactInput)    contactInput.value    = current.contactEmail || DEFAULT_MINISTRY_EMAIL;
-  if (newsletterInput) newsletterInput.value = current.newsletterEmail || DEFAULT_MINISTRY_EMAIL;
-  if (endpointInput)   endpointInput.value   = current.endpointUrl || '';
-  if (ytInput)         ytInput.value         = current.youtubeUrl || DEFAULT_YT_CHANNEL;
-  if (fbInput)         fbInput.value         = current.facebookUrl || DEFAULT_FB_PAGE;
-  if (igInput)         igInput.value         = current.instagramUrl || DEFAULT_IG_PAGE;
-  if (tiktokInput)     tiktokInput.value     = current.tiktokUrl || DEFAULT_TIKTOK;
-  if (timezoneSelect)  timezoneSelect.value  = current.timezone || 'EST';
-  if (promoInput)      promoInput.value      = current.promoVideoUrl || DEFAULT_PROMO_URL;
-  if (seasonalSelect)  seasonalSelect.value  = current.seasonalMode || 'auto';
+  const populateSettingsFields = () => {
+    const current = getSettings();
+    if (contactInput)    contactInput.value    = current.contactEmail || 'office@2minutesermon.org';
+    if (programInput)    programInput.value    = current.programEmail || 'program@2minutesermon.org';
+    if (newsletterInput) newsletterInput.value = current.newsletterEmail || DEFAULT_MINISTRY_EMAIL;
+    if (endpointInput)   endpointInput.value   = current.endpointUrl || '';
+    if (ytInput)         ytInput.value         = current.youtubeUrl || DEFAULT_YT_CHANNEL;
+    if (fbInput)         fbInput.value         = current.facebookUrl || DEFAULT_FB_PAGE;
+    if (igInput)         igInput.value         = current.instagramUrl || DEFAULT_IG_PAGE;
+    if (tiktokInput)     tiktokInput.value     = current.tiktokUrl || DEFAULT_TIKTOK;
+    if (timezoneSelect)  timezoneSelect.value  = current.timezone || 'EST';
+    if (promoInput)      promoInput.value      = current.promoVideoUrl || DEFAULT_PROMO_URL;
+    if (seasonalSelect)  seasonalSelect.value  = current.seasonalMode || 'auto';
+    if (faithInput)      faithInput.value      = current.statementOfFaith || '';
+  };
+
+  populateSettingsFields();
+
+  if (isFirebaseConfigured()) {
+    subscribeCollection('settings', (remoteDocs) => {
+      const ministryDoc = remoteDocs.find(d => d.id === 'ministry');
+      if (ministryDoc) {
+        try {
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(ministryDoc));
+          if (ministryDoc.seasonalMode) {
+            localStorage.setItem('sermon_seasonal_global', ministryDoc.seasonalMode);
+          }
+          populateSettingsFields();
+        } catch (_) {}
+      }
+    });
+  }
 
   seasonalSelect?.addEventListener('change', () => {
     const chosen = seasonalSelect.value;
@@ -3232,7 +3349,8 @@ function setupSettingsPanel() {
   form?.addEventListener('submit', e => {
     e.preventDefault();
     const updated = {
-      contactEmail: contactInput?.value.trim() || DEFAULT_MINISTRY_EMAIL,
+      contactEmail: contactInput?.value.trim() || 'office@2minutesermon.org',
+      programEmail: programInput?.value.trim() || 'program@2minutesermon.org',
       newsletterEmail: newsletterInput?.value.trim() || DEFAULT_MINISTRY_EMAIL,
       endpointUrl: normalizeUrl(endpointInput?.value),
       youtubeUrl: normalizeUrl(ytInput?.value) || DEFAULT_YT_CHANNEL,
@@ -3242,6 +3360,7 @@ function setupSettingsPanel() {
       timezone: timezoneSelect?.value || 'EST',
       promoVideoUrl: promoInput?.value.trim() || DEFAULT_PROMO_URL,
       seasonalMode: seasonalSelect?.value || 'auto',
+      statementOfFaith: faithInput?.value.trim() || '',
       twitterUrl: '',
       spotifyUrl: ''
     };

@@ -473,9 +473,16 @@
               </div>
 
               <div class="admin-form-group">
-                <label>Series Cover / Banner Image URL</label>
-                <input type="url" id="seriesBannerUrlInput" placeholder="https://images.unsplash.com/... or direct image link" class="admin-input" required>
-                <span class="admin-form-hint">Tip: Landscape 16:9 or 21:9 image works best for series banners.</span>
+                <label>Series Cover / Banner Image</label>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <input type="text" id="seriesBannerUrlInput" placeholder="https://images.unsplash.com/... or upload below" class="admin-input" required style="flex:1;">
+                  <input type="file" id="seriesBannerFile" accept="image/*" style="display:none;">
+                  <button type="button" id="btnUploadSeriesBanner" class="admin-btn admin-btn-outline admin-btn-sm" style="white-space:nowrap;">📤 Upload Image</button>
+                </div>
+                <div id="seriesBannerPreviewWrap" style="display:none;margin-top:8px;border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,0.1);max-height:110px;">
+                  <img id="seriesBannerPreview" src="" alt="Series Banner Preview" style="width:100%;height:110px;object-fit:cover;display:block;">
+                </div>
+                <span class="admin-form-hint">Paste a direct image link or upload any photo from your device (auto-compressed to a lightweight banner).</span>
               </div>
 
               <div class="admin-form-group">
@@ -1009,6 +1016,7 @@
                 <h2 class="admin-card-title" style="margin:0;">Intercessory Prayer Inbox (<span id="prayerInboxCount">0</span>)</h2>
                 <p class="admin-card-sub" style="margin-top:4px;margin-bottom:0;">Review, pray over, and manage prayer requests submitted by visitors worldwide.</p>
               </div>
+              <button type="button" id="btnClearPrayerSpam" class="admin-btn admin-btn-sm admin-btn-danger" style="display:none;">🧹 Clear Bot Spam (<span id="prayerSpamCount">0</span>)</button>
             </div>
             <div id="adminPrayerInboxList" class="admin-prayers-grid"></div>
           </div>
@@ -1062,21 +1070,27 @@
                 </div>
 
                 <div class="admin-form-group">
-                  <label class="admin-form-label" for="settingContactEmail">Contact Us Recipient Email</label>
-                  <input type="email" id="settingContactEmail" class="admin-input" placeholder="info2minutesermon@gmail.com" required>
-                  <span class="admin-form-hint">General inquiries and pastor applications will be routed to this email address.</span>
+                  <label class="admin-form-label" for="settingContactEmail">General Inquiry Email (Office)</label>
+                  <input type="email" id="settingContactEmail" class="admin-input" placeholder="office@2minutesermon.org" required>
+                  <span class="admin-form-hint">General inquiries and contact links use this address (e.g. office@2minutesermon.org).</span>
                 </div>
 
                 <div class="admin-form-group">
-                  <label class="admin-form-label" for="settingNewsletterEmail">Newsletter Subscriber Alert Email</label>
+                  <label class="admin-form-label" for="settingProgramEmail">Program &amp; Guest Preacher Email</label>
+                  <input type="email" id="settingProgramEmail" class="admin-input" placeholder="program@2minutesermon.org">
+                  <span class="admin-form-hint">Shown on the Guest Preachers Video Guide &amp; Consent page for sermon submissions.</span>
+                </div>
+
+                <div class="admin-form-group">
+                  <label class="admin-form-label" for="settingNewsletterEmail">Newsletter / Info Email</label>
                   <input type="email" id="settingNewsletterEmail" class="admin-input" placeholder="info2minutesermon@gmail.com" required>
                   <span class="admin-form-hint">Daily devotional subscriber alerts are sent to this address.</span>
                 </div>
 
                 <div class="admin-form-group" style="margin-bottom:0;">
-                  <label class="admin-form-label" for="settingEndpointUrl">Form Forwarding Service Endpoint (Optional)</label>
+                  <label class="admin-form-label" for="settingEndpointUrl">Form Forwarding Service Endpoint (Formspree)</label>
                   <input type="url" id="settingEndpointUrl" class="admin-input" placeholder="https://formspree.io/f/your_form_id">
-                  <span class="admin-form-hint">If using a serverless form service (Formspree, Web3Forms, or custom API), paste your endpoint URL here.</span>
+                  <span class="admin-form-hint">Note: Formspree delivers emails to the address verified inside your Formspree dashboard for this form ID.</span>
                 </div>
               </div>
 
@@ -1105,6 +1119,24 @@
                     <option value="CST">CST (Central Time)</option>
                   </select>
                   <span class="admin-form-hint">Appended to event listings and broadcast times.</span>
+                </div>
+              </div>
+
+              <!-- Card 2b: Statement of Faith (About Page) -->
+              <div class="admin-settings-card" style="grid-column: 1 / -1;">
+                <div class="admin-settings-card-header">
+                  <div class="admin-settings-icon icon-media">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M5 8h14"></path></svg>
+                  </div>
+                  <div>
+                    <h3 class="admin-settings-card-title">Statement of Faith (About Page)</h3>
+                    <p class="admin-settings-card-sub">Edit the Statement of Faith displayed on the public About Us → Statement of Faith tab</p>
+                  </div>
+                </div>
+                <div class="admin-form-group" style="margin-bottom:0;">
+                  <label class="admin-form-label" for="settingStatementOfFaith">Statement of Faith Content</label>
+                  <textarea id="settingStatementOfFaith" rows="6" class="admin-input" placeholder="To be completed — Enter your ministry's Statement of Faith here (separate paragraphs with blank lines)..."></textarea>
+                  <span class="admin-form-hint">Leave blank to show the "To be completed" placeholder, or enter paragraphs separated by blank lines.</span>
                 </div>
               </div>
 

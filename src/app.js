@@ -103,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupAdminWrittenPrayers();
   setupNewsletterForm();
   setupGeneralContactForm();
+  setupGuestConsentForm();
   setupAdminPortal();
   setupAboutTabs();
   setupConversationsView();
@@ -122,6 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderAboutTeamRoster();
   renderAboutPartners();
   renderAboutStructure();
+  renderStatementOfFaith();
   updateFooterSocialLinks();
   renderWrittenPrayers();
 
@@ -139,6 +141,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderAboutTeamRoster();
     renderAboutPartners();
     renderAboutStructure();
+    renderStatementOfFaith();
     populateDropdownFilterOptions();
     renderDailyVerse();
     updateFooterSocialLinks();
@@ -169,6 +172,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
   };
+  const copyrightYearEl = document.getElementById('footerCopyrightYear');
+  if (copyrightYearEl) copyrightYearEl.textContent = String(new Date().getFullYear());
+
   updateHeroStats();
 
   window.addEventListener('storage', refreshAllUI);
@@ -2532,7 +2538,16 @@ window.playPromoVideo = playPromoVideo;
 function renderHomeSermons() {
   const container = document.getElementById('homeSermonsGrid');
   if (!container) return;
-  container.innerHTML = sermons().slice(0, 6).map(s => createSermonCardHtml(s, false)).join('');
+  const sorted = [...sermons()].sort((a, b) => {
+    if (a.isLatest && !b.isLatest) return -1;
+    if (!a.isLatest && b.isLatest) return 1;
+    const dateDiff = new Date(b.publishDate || 0) - new Date(a.publishDate || 0);
+    if (dateDiff !== 0) return dateDiff;
+    const idNumA = parseInt(String(a.id || '').replace(/\D/g, ''), 10) || 0;
+    const idNumB = parseInt(String(b.id || '').replace(/\D/g, ''), 10) || 0;
+    return idNumB - idNumA;
+  });
+  container.innerHTML = sorted.slice(0, 6).map(s => createSermonCardHtml(s, false)).join('');
   observeNewCards(container);
 }
 
@@ -3464,14 +3479,35 @@ export function setupDailyVerse() {
 }
 window.setupDailyVerse = setupDailyVerse;
 
+const _pageLoadedAt = Date.now();
+function isLikelySpamSubmission({ name = '', email = '', msg = '', honeypot = '' }) {
+  if (honeypot && honeypot.trim().length > 0) return true;
+  if (Date.now() - _pageLoadedAt < 1200) return true;
+  const cleanMsg = (msg || '').trim();
+  const cleanName = (name || '').trim();
+  const cleanEmail = (email || '').trim();
+  if (cleanMsg.length >= 12 && !/\s/.test(cleanMsg)) return true;
+  if (cleanName.length >= 14 && !/\s/.test(cleanName) && /[a-z]/.test(cleanName) && /[A-Z]/.test(cleanName)) return true;
+  const localPart = cleanEmail.split('@')[0] || '';
+  if ((localPart.match(/\./g) || []).length >= 4) return true;
+  return false;
+}
+
 // ─── PRAYER FORM ──────────────────────────────────────────────────────────────
 function setupPrayerForm() {
-  document.getElementById('prayerSubmissionForm')?.addEventListener('submit', e => {
+  document.getElementById('prayerSubmissionForm')?.addEventListener('submit', async e => {
     e.preventDefault();
+    const honeypot = document.getElementById('prayerWebsite')?.value || '';
     const name    = (document.getElementById('prayerName')?.value || '').trim() || 'Anonymous';
     const email   = (document.getElementById('prayerEmail')?.value || '').trim();
     const urgency = document.getElementById('prayerUrgency')?.value || 'General';
     const msg     = (document.getElementById('prayerMessage')?.value || '').trim();
+
+    if (isLikelySpamSubmission({ name, email, msg, honeypot })) {
+      e.target.reset();
+      showToast('🙏 Your prayer request has been received.');
+      return;
+    }
 
     if (!email) {
       showToast('⚠️ Please provide an email address so we can confirm receipt.');
@@ -3482,12 +3518,26 @@ function setupPrayerForm() {
       showToast('⚠️ Please enter a valid email address.');
       return;
     }
-    if (!msg || msg.length < 5) {
-      showToast('⚠️ Please share a short description of your prayer need.');
+    if (!msg || msg.length < 5 || !/\s/.test(msg)) {
+      showToast('⚠️ Please write a short sentence describing your prayer need.');
       return;
     }
 
     addPrayer({ name, email, urgency, msg });
+
+    const { endpointUrl, contactEmail } = getMinistrySettings();
+    if (endpointUrl) {
+      await postToEndpoint(endpointUrl, {
+        type: 'prayer',
+        name,
+        email,
+        _replyto: email,
+        urgency,
+        message: msg,
+        recipientEmail: contactEmail || 'office@2minutesermon.org',
+        _subject: `[2-Minute Sermon Prayer] ${urgency.toUpperCase()} Request from ${name}`
+      });
+    }
 
     e.target.reset();
     renderAdminPrayerInbox();
@@ -3645,6 +3695,7 @@ if (isFirebaseConfigured()) {
           localStorage.setItem('sermon_seasonal_global', ministryDoc.seasonalMode);
         }
         updateFooterSocialLinks();
+        renderStatementOfFaith();
         if (window.seasonalManager && typeof window.seasonalManager.init === 'function') {
           window.seasonalManager.init();
         }
@@ -3677,10 +3728,13 @@ function getMinistrySettings() {
     const raw = localStorage.getItem('2ms_settings');
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (!parsed.contactEmail || parsed.contactEmail.includes('@2minutesermon.org')) {
-        parsed.contactEmail = DEFAULT_MINISTRY_EMAIL;
+      if (!parsed.contactEmail) {
+        parsed.contactEmail = 'office@2minutesermon.org';
       }
-      if (!parsed.newsletterEmail || parsed.newsletterEmail.includes('@2minutesermon.org')) {
+      if (!parsed.programEmail) {
+        parsed.programEmail = 'program@2minutesermon.org';
+      }
+      if (!parsed.newsletterEmail) {
         parsed.newsletterEmail = DEFAULT_MINISTRY_EMAIL;
       }
       if (!parsed.endpointUrl) {
@@ -3708,7 +3762,8 @@ function getMinistrySettings() {
     }
   } catch (_) {}
   return {
-    contactEmail: DEFAULT_MINISTRY_EMAIL,
+    contactEmail: 'office@2minutesermon.org',
+    programEmail: 'program@2minutesermon.org',
     newsletterEmail: DEFAULT_MINISTRY_EMAIL,
     endpointUrl: DEFAULT_FORMSPREE_ENDPOINT,
     youtubeUrl: DEFAULT_YT_CHANNEL,
@@ -3752,16 +3807,32 @@ function updateFooterSocialLinks() {
       el.href = url;
     });
   }
+
+  const programLink = document.getElementById('guestProgramEmailLink');
+  if (programLink) {
+    const pEmail = s.programEmail || 'program@2minutesermon.org';
+    programLink.textContent = pEmail;
+    programLink.href = `mailto:${pEmail}`;
+  }
+
+  const supportEmailLink = document.getElementById('supportEmailLink');
+  if (supportEmailLink) {
+    const cEmail = s.contactEmail || 'office@2minutesermon.org';
+    supportEmailLink.href = `mailto:${cEmail}?subject=Ministry%20Support%20%2F%20Partnership`;
+  }
 }
 
 async function postToEndpoint(endpoint, payload) {
   try {
-    await fetch(endpoint, {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(payload)
     });
-  } catch (_) { /* fail silently — toast already shown */ }
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
 }
 
 // ─── NEWSLETTER FORM ─────────────────────────────────────────────────────────
@@ -3793,21 +3864,96 @@ function setupGeneralContactForm() {
   const form = document.getElementById('generalContactForm');
   form?.addEventListener('submit', async e => {
     e.preventDefault();
+    const honeypot = document.getElementById('contactWebsite')?.value || '';
     const name    = document.getElementById('contactName')?.value.trim();
     const email   = document.getElementById('contactEmail')?.value.trim();
     const subject = document.getElementById('contactSubject')?.value;
     const msg     = document.getElementById('contactMessage')?.value.trim();
 
+    if (isLikelySpamSubmission({ name, email, msg, honeypot })) {
+      form.reset();
+      showToast('✉️ Message sent! Our team will respond shortly.');
+      return;
+    }
+
     if (!name || !email || !msg) {
       showToast('⚠️ Please fill out all required fields.');
       return;
     }
-    const { endpointUrl } = getMinistrySettings();
+    const { endpointUrl, contactEmail } = getMinistrySettings();
+    let delivered = false;
     if (endpointUrl) {
-      await postToEndpoint(endpointUrl, { type: 'contact', name, email, subject, message: msg, _subject: `Contact: ${subject}` });
+      delivered = await postToEndpoint(endpointUrl, {
+        type: 'contact',
+        name,
+        email,
+        _replyto: email,
+        subject,
+        message: msg,
+        recipientEmail: contactEmail || 'office@2minutesermon.org',
+        _subject: `[2-Minute Sermon Contact] ${subject} — ${name}`
+      });
     }
-    showToast(`✉️ Message sent! Our team will respond shortly.`);
-    form.reset();
+    if (delivered) {
+      showToast(`✉️ Message sent! Our team will respond shortly.`);
+      form.reset();
+    } else {
+      const fallbackEmail = contactEmail || 'office@2minutesermon.org';
+      showToast(`⚠️ Form service could not deliver right now. Please email ${fallbackEmail} directly.`);
+    }
+  });
+}
+
+// ─── GUEST PREACHER CONSENT & VIDEO SUBMISSION FORM ─────────────────────────
+function setupGuestConsentForm() {
+  const form = document.getElementById('guestConsentForm');
+  form?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const honeypot = document.getElementById('guestWebsite')?.value || '';
+    const fullName = document.getElementById('guestFullName')?.value.trim();
+    const email = document.getElementById('guestEmail')?.value.trim();
+    const affiliation = document.getElementById('guestAffiliation')?.value.trim();
+    const scriptureTopic = document.getElementById('guestScriptureTopic')?.value.trim();
+    const videoLink = document.getElementById('guestVideoLink')?.value.trim() || 'Sending separately via email';
+    const consentChecked = document.getElementById('guestMediaConsent')?.checked;
+    const signature = document.getElementById('guestSignature')?.value.trim();
+
+    if (isLikelySpamSubmission({ name: fullName, email, msg: `${affiliation} ${scriptureTopic}`, honeypot })) {
+      form.reset();
+      showToast('✅ Thank you! Your Guest Preacher Consent has been submitted.');
+      return;
+    }
+
+    if (!fullName || !email || !affiliation || !scriptureTopic || !consentChecked || !signature) {
+      showToast('⚠️ Please complete all required fields and accept the media consent.');
+      return;
+    }
+
+    const { endpointUrl, programEmail } = getMinistrySettings();
+    const targetEmail = programEmail || 'program@2minutesermon.org';
+    let delivered = false;
+    if (endpointUrl) {
+      delivered = await postToEndpoint(endpointUrl, {
+        type: 'guest_preacher_consent',
+        fullName,
+        email,
+        _replyto: email,
+        affiliation,
+        scriptureTopic,
+        videoLink,
+        mediaConsentAccepted: 'YES (Web, YouTube & Social)',
+        digitalSignature: signature,
+        recipientEmail: targetEmail,
+        _subject: `[Guest Preacher Consent] ${fullName} — ${scriptureTopic}`
+      });
+    }
+
+    if (delivered) {
+      showToast(`✅ Consent submitted! Please send your video (if not linked) to ${targetEmail}.`);
+      form.reset();
+    } else {
+      showToast(`⚠️ Could not reach form relay. Please email your consent & video directly to ${targetEmail}.`);
+    }
   });
 }
 
@@ -4303,7 +4449,8 @@ export function switchAboutTab(tabName) {
     mission: 'aboutPanelMission',
     structure: 'aboutPanelStructure',
     'who-is-who': 'aboutPanelWhoIsWho',
-    partners: 'aboutPanelPartners'
+    partners: 'aboutPanelPartners',
+    'statement-of-faith': 'aboutPanelFaith'
   };
 
   document.querySelectorAll('.about-panel').forEach(p => p.classList.remove('active'));
@@ -4314,6 +4461,19 @@ export function switchAboutTab(tabName) {
   }
 }
 window.switchAboutTab = switchAboutTab;
+
+export function renderStatementOfFaith() {
+  const container = document.getElementById('aboutFaithContent');
+  if (!container) return;
+  const raw = (getMinistrySettings()?.statementOfFaith || '').trim();
+  if (!raw) {
+    container.innerHTML = `<p style="color:var(--color-mediumgray);font-style:italic;margin:0;">To be completed — Our official Statement of Faith will be published here soon.</p>`;
+    return;
+  }
+  const paragraphs = raw.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+  container.innerHTML = paragraphs.map(p => `<p style="margin-bottom:14px;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+}
+window.renderStatementOfFaith = renderStatementOfFaith;
 
 export function renderAboutTeamRoster(filter = 'all') {
   const container = document.getElementById('aboutTeamRosterContainer');
